@@ -17,6 +17,7 @@ mod auth;
 mod database;
 mod models;
 mod push;
+mod schedule;
 mod schema;
 mod serialize;
 
@@ -66,7 +67,11 @@ pub enum UpdateResult {
     INVALID_TOKEN,
     EXPIRED_TOKEN,
     SUCCESS,
-    HASH_MISMATCH { todos: Vec<models::Todo>, hash: u64 },
+    HASH_MISMATCH {
+        todos: Vec<models::Todo>,
+        repeats: Vec<models::Repeat>,
+        hash: u64,
+    },
 }
 
 async fn update(
@@ -106,12 +111,16 @@ async fn update(
     }
     let pool = state.pool.clone();
     match web::block(move || database::get_todos(&pool, userid)).await? {
-        Ok(todos) => {
+        Ok((todos, repeats)) => {
             println!(
                 "[RUST] Sending todos with hash {} (user {})",
                 hash, userid
             );
-            Ok(HttpResponse::Ok().json(UpdateResult::HASH_MISMATCH { todos, hash }))
+            Ok(HttpResponse::Ok().json(UpdateResult::HASH_MISMATCH {
+                todos,
+                repeats,
+                hash,
+            }))
         }
         Err(e) => {
             println!("[RUST] Error fetching todos {:?}", e);
@@ -225,7 +234,7 @@ async fn signup(
         signup: Utc::now().naive_utc(),
         // hash of the empty todo list, so a new client's first sync
         // (which sends exactly that hash) doesn't spuriously mismatch
-        todo_hash: BigDecimal::from(serialize::hash(&[]).0),
+        todo_hash: BigDecimal::from(serialize::hash(&[], &[]).0),
     };
     let pool = state.pool.clone();
     match web::block(move || database::signup(&pool, user)).await? {

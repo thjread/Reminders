@@ -5,9 +5,11 @@ const { createAction } = deprecated;
 
 const uuidv4 = () => crypto.randomUUID();
 
-import { store, TodoMap, State, getTodo, ActionDummy, Message,
+import { store, TodoMap, State, getTodo, getRepeat, ActionDummy, Message,
          Shortcut } from "./store";
-import { ServerTodoRow, serverRowToTodo } from "./update";
+import { ServerTodoRow, ServerRepeatRow, serverRowToTodo,
+         serverRowToRepeat } from "./update";
+import { RepeatMap, RepeatUnit } from "./repeat";
 
 export const setModal = createAction("SET_MODAL", (resolve) => {
     return (modal: any) => {
@@ -28,12 +30,16 @@ export const setState = createAction("SET_STATE", (resolve) => {
 });
 
 export const setServerTodos = createAction("SET_SERVER_TODOS", (resolve) => {
-    return (serverTodos: ServerTodoRow[], hash: number) => {
+    return (serverTodos: ServerTodoRow[], serverRepeats: ServerRepeatRow[], hash: number) => {
         const todos: TodoMap = { };
         serverTodos.forEach((row) => {
             todos[row.id] = serverRowToTodo(row);
         });
-        return resolve({ todos, hash});
+        const repeats: RepeatMap = { };
+        serverRepeats.forEach((row) => {
+            repeats[row.id] = serverRowToRepeat(row);
+        });
+        return resolve({ todos, repeats, hash});
     };
 });
 
@@ -98,6 +104,73 @@ export const deleteTodo = createAction("DELETE_TODO", (resolve) => {
                                                     todo.hide_until_done, todo.highlight, id)));
         } else {
             console.warn(`Todo ${id} does not exist`);
+        }
+        return action;
+    };
+});
+
+/* Repeating schedules. A schedule is created, edited and deleted only from
+   the Repeating list; the todos it produces are made by the server as each
+   occurrence falls due and are ordinary todos from then on. */
+
+export interface RepeatFields {
+    title: string;
+    every_n: number;
+    every_unit: RepeatUnit;
+    weekdays: string | undefined;
+    time_of_day: number;
+    timezone: string;
+    start_date: string;
+}
+
+export const createRepeat = createAction("CREATE_REPEAT", (resolve) => {
+    return (fields: RepeatFields, create_time: Date, id: string = uuidv4()) => {
+        const action = resolve({ id, ...fields, create_time, action_id: uuidv4()});
+        store.dispatch(syncAction(action));
+        store.dispatch(setUndoAction(() => deleteRepeat(id)));
+        return action;
+    };
+});
+
+export const editRepeat = createAction("EDIT_REPEAT", (resolve) => {
+    return (id: string, fields: RepeatFields) => {
+        const action = resolve({ id, ...fields, action_id: uuidv4()});
+        const repeat = getRepeat(id);
+        if (repeat) {
+            store.dispatch(syncAction(action));
+            store.dispatch(setUndoAction(() => editRepeat(id, {
+                title: repeat.title,
+                every_n: repeat.every_n,
+                every_unit: repeat.every_unit,
+                weekdays: repeat.weekdays,
+                time_of_day: repeat.time_of_day,
+                timezone: repeat.timezone,
+                start_date: repeat.start_date,
+            })));
+        } else {
+            console.warn(`Repeat ${id} does not exist`);
+        }
+        return action;
+    };
+});
+
+export const deleteRepeat = createAction("DELETE_REPEAT", (resolve) => {
+    return (id: string) => {
+        const action = resolve({ id, action_id: uuidv4()});
+        const repeat = getRepeat(id);
+        if (repeat) {
+            store.dispatch(syncAction(action));
+            store.dispatch(setUndoAction(() => createRepeat({
+                title: repeat.title,
+                every_n: repeat.every_n,
+                every_unit: repeat.every_unit,
+                weekdays: repeat.weekdays,
+                time_of_day: repeat.time_of_day,
+                timezone: repeat.timezone,
+                start_date: repeat.start_date,
+            }, repeat.create_time, id)));
+        } else {
+            console.warn(`Repeat ${id} does not exist`);
         }
         return action;
     };

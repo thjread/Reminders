@@ -1,5 +1,6 @@
 import m from "mithril";
 import { store, initState, Todo } from "./store";
+import { Repeat, RepeatUnit } from "./repeat";
 import { syncActionSynced, setServerTodos, setOnlineAsOf } from "./actions";
 import { Action } from "./reducer";
 import { dateTimeReviver } from "../utils";
@@ -19,6 +20,7 @@ export function storeState() {
     if (state.loginDetails) {
         localStorage.setItem(state.loginDetails.userid, JSON.stringify({
             todos: state.todos,
+            repeats: state.repeats,
             syncActions: state.syncActions,
         }));
         localStorage.setItem("loginDetails", JSON.stringify(state.loginDetails));
@@ -48,8 +50,10 @@ export function stateFromStorage(loginDetails: LoginDetails | null = null) {
         const stateJSON = localStorage.getItem(loginDetails.userid);
         if (stateJSON) {
             const state = JSON.parse(stateJSON, dateTimeReviver);
+            const repeats = state.repeats || { }; // saved before repeats existed
             is = is.set("todos", state.todos);
-            is = is.set("hash", hash(state.todos));
+            is = is.set("repeats", repeats);
+            is = is.set("hash", hash(state.todos, repeats));
             is = is.set("syncActions", state.syncActions);
         }
     }
@@ -102,11 +106,13 @@ export function serverUpdate(actions: SyncActionDummy[]
                     case "HASH_MISMATCH": {
                         const serverHash = response.hash;
                         const todos = response.todos;
+                        const repeats = response.repeats;
                         actions.forEach((a) => store.dispatch(syncActionSynced(a.payload.action_id)));
                         // eslint-disable-next-line no-console
                         console.log("Local hash " + state.hash + " does not match hash " +
                                     serverHash + " from server - updating");
-                        updateWithServerTodos(todos as ServerTodoRow[], serverHash);
+                        updateWithServerTodos(todos as ServerTodoRow[],
+                                              repeats as ServerRepeatRow[], serverHash);
                         store.dispatch(setOnlineAsOf(new Date()));
                         break;
                     }
@@ -150,6 +156,19 @@ export interface ServerTodoRow {
     create_time: string;
     hide_until_done: boolean;
     highlight: boolean;
+    repeat_id: string | null;
+}
+
+export interface ServerRepeatRow {
+    id: string;
+    title: string;
+    every_n: number;
+    every_unit: RepeatUnit;
+    weekdays: string | null;
+    time_of_day: number;
+    timezone: string;
+    start_date: string;
+    create_time: string;
 }
 
 export function serverRowToTodo(t: ServerTodoRow) {
@@ -166,10 +185,30 @@ export function serverRowToTodo(t: ServerTodoRow) {
     if (t.done_time) {
         todo.done_time = new Date(t.done_time+"Z");
     }
+    if (t.repeat_id) {
+        todo.repeat_id = t.repeat_id;
+    }
     return todo;
 }
 
-function updateWithServerTodos(todos: ServerTodoRow[], serverHash: number) {
-    store.dispatch(setServerTodos(todos, serverHash));
+export function serverRowToRepeat(r: ServerRepeatRow) {
+    const repeat: Repeat = {
+        title: r.title,
+        every_n: r.every_n,
+        every_unit: r.every_unit,
+        time_of_day: r.time_of_day,
+        timezone: r.timezone,
+        start_date: r.start_date,
+        create_time: new Date(r.create_time+"Z"),
+    };
+    if (r.weekdays) {
+        repeat.weekdays = r.weekdays;
+    }
+    return repeat;
+}
+
+function updateWithServerTodos(todos: ServerTodoRow[], repeats: ServerRepeatRow[],
+                               serverHash: number) {
+    store.dispatch(setServerTodos(todos, repeats, serverHash));
     store.getState().syncActions.forEach((a) => store.dispatch(a as Action));
 }

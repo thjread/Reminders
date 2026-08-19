@@ -5,6 +5,7 @@ import reducer from "./reducer";
 import { setState } from "./actions";
 import { stateFromStorage } from "./update";
 import { hash } from "./serialize";
+import { Repeat, RepeatMap, nextOccurrence } from "./repeat";
 
 export interface Todo {
     title: string;
@@ -14,6 +15,8 @@ export interface Todo {
     create_time: Date;
     hide_until_done: boolean;
     highlight: boolean;
+    // the schedule this todo was materialised from, if any (see repeat.ts)
+    repeat_id?: string;
 }
 export interface TodoMap { [id: string]: Todo; }
 
@@ -116,6 +119,7 @@ export interface ShortcutMap { [key: string]: Shortcut; }
 
 interface StateI {
     todos: TodoMap;
+    repeats: RepeatMap;
     hash: number;
     syncActions: ActionDummy[];
     undoAction?: UndoInfo;
@@ -129,7 +133,8 @@ export type State = Immutable.Immutable<StateI>;
 
 const s: StateI = {
     todos: { },
-    hash: hash({ }),
+    repeats: { },
+    hash: hash({ }, { }),
     syncActions: [],
     modal: null,
     shortcutStack: [],
@@ -211,6 +216,37 @@ export function completedTodos() {
         .sort((a, b) => completedCompare(todos[a], todos[b], a, b));
     completedCache = { todos, result };
     return result;
+}
+
+export function getRepeat(id: string) {
+    const repeat: Immutable.Immutable<Repeat> | undefined = store.getState().repeats[id];
+    if (repeat) {
+        return repeat.asMutable({ deep: true });
+    } else {
+        return undefined;
+    }
+}
+
+export function getRepeatImmutable(id: string): Immutable.Immutable<Repeat> | undefined {
+    return store.getState().repeats[id];
+}
+
+// soonest next occurrence first, so the Repeating list reads as a timetable
+export function repeatIds() {
+    const repeats = store.getState().repeats;
+    const now = new Date();
+    const nextTimes: { [id: string]: number } = { };
+    Object.keys(repeats).forEach((id) => {
+        const next = nextOccurrence(repeats[id].asMutable({ deep: true }), now);
+        nextTimes[id] = next ? next.getTime() : Infinity;
+    });
+    return Object.keys(repeats).sort((a, b) => {
+        if (nextTimes[a] !== nextTimes[b]) {
+            return nextTimes[a] - nextTimes[b];
+        }
+        const titles = repeats[a].title.localeCompare(repeats[b].title);
+        return titles !== 0 ? titles : (a < b ? -1 : 1);
+    });
 }
 
 export function pendingUndo() {

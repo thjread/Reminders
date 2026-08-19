@@ -10,6 +10,7 @@ import TodoPage from "./views/TodoPage";
 import Login from "./views/Login";
 import Edit from "./views/Edit";
 import Snooze from "./views/Snooze";
+import RepeatEdit from "./views/RepeatEdit";
 import { loggedIn } from "./models/auth";
 
 const SERVER_SYNC_INTERVAL = 2000;
@@ -42,6 +43,16 @@ m.route(document.body, "/", {
                 return import(/* webpackChunkName: "sugar", webpackPreload: true */ "./sugar-utils")
                     .then(({ sugarParseDate}) => {
                     return Edit(params.c, sugarParseDate, editId);
+                });
+            }
+            if ("r" in params) {
+                let repeatId: string | null = null;
+                if (store.getState().repeats[params.r]) {
+                    repeatId = params.r;
+                }
+                return import(/* webpackChunkName: "sugar", webpackPreload: true */ "./sugar-utils")
+                    .then(({ sugarParseDate}) => {
+                    return RepeatEdit(params.c, sugarParseDate, repeatId);
                 });
             }
             if ("s" in params && store.getState().todos[params.s]) {

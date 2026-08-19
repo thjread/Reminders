@@ -47,6 +47,16 @@ pub async fn push_loop(pool: DbPool, frequency: u64, ttl: u32) {
         let since = last_notify;
         let now = Utc::now().naive_utc();
 
+        // materialise any repeat occurrences that have fallen due first, so
+        // they are visible to the notification query below in this same tick
+        let pool_ = pool.clone();
+        match tokio::task::spawn_blocking(move || database::generate_occurrences(&pool_, now)).await
+        {
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => println!("[RUST] Error {:?} generating repeat occurrences", e),
+            Err(e) => println!("[RUST] Panic {:?} generating repeat occurrences", e),
+        }
+
         let pool_ = pool.clone();
         let notifications = match tokio::task::spawn_blocking(move || {
             database::take_notifications(&pool_, since, now)

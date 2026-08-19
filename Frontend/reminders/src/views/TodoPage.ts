@@ -2,9 +2,10 @@ import m from "mithril";
 import TodoSectionWrapper from "./TodoSectionWrapper";
 import TodoSection from "./TodoSection";
 import TodoList from "./TodoList";
+import RepeatList from "./RepeatList";
 
 import { store, dueTodos, deadlineTodos, otherTodos, completedTodos,
-         upcomingTodos, pendingUndo } from "../models/store";
+         upcomingTodos, repeatIds, pendingUndo } from "../models/store";
 import { addShortcut, createShortcutContext, popShortcutContext } from "../models/actions";
 import { logout } from "../models/auth";
 import { undo, dismissUndo } from "../models/ui";
@@ -37,11 +38,18 @@ const TodoPage = (): m.Component<Attrs> => {
         switch (context) {
             case "upcoming":
                 return "upcoming";
+            case "repeating":
+                return "repeating";
             case "completed":
                 return "completed";
             default:
                 return "normal";
         }
+    }
+
+    // on the Repeating page the + adds a schedule rather than a todo
+    function createRoute(context: string) {
+        return context === "repeating" ? { c: context, r: "" } : { c: context, e: "" };
     }
 
     function doShowMenu(show: boolean) {
@@ -120,7 +128,7 @@ const TodoPage = (): m.Component<Attrs> => {
             store.dispatch(createShortcutContext());
             store.dispatch(addShortcut("Enter 000", {
                 callback: () => {
-                    m.route.set("/", { c: m.route.param("c"), e: ""});
+                    m.route.set("/", createRoute(m.route.param("c")));
                 },
                 anywhere: false,
                 preventDefault: true,
@@ -179,6 +187,26 @@ const TodoPage = (): m.Component<Attrs> => {
                     const upcoming = upcomingTodos();
                     todoSections = [
                         section(upcoming, "UPCOMING", false, true),
+                    ];
+                    break;
+                }
+                case "repeating": {
+                    const repeats = repeatIds();
+                    todoSections = [
+                        m(TodoSection, { title: "REPEATING",
+                                         key: "REPEATING",
+                                         animateEnter: !contextChanged,
+                                         desktopAnimateHorizontal: false,
+                                         desktopPad: true,
+                                       },
+                          repeats.length > 0 ?
+                              m(RepeatList, { repeatIds: repeats }) :
+                              // the only page that can be legitimately empty
+                              // for a well-used account, so say so rather
+                              // than showing a blank column
+                              m("p.empty-note",
+                                "Nothing repeats yet. Add a schedule and its " +
+                                "reminders will appear in the list as they fall due.")),
                     ];
                     break;
                 }
@@ -258,8 +286,10 @@ const TodoPage = (): m.Component<Attrs> => {
                 username = loginDetails.username;
             }
             const navItems: Array<[string, string, boolean]> = [
-                ["Reminders", "", context !== "upcoming" && context !== "completed"],
+                ["Reminders", "", context !== "upcoming" && context !== "completed"
+                    && context !== "repeating"],
                 ["Upcoming", "upcoming", context === "upcoming"],
+                ["Repeating", "repeating", context === "repeating"],
                 ["Completed", "completed", context === "completed"],
             ];
             const menu =
@@ -315,7 +345,7 @@ const TodoPage = (): m.Component<Attrs> => {
                         dismissUndo();
                     }, tabindex: showUndo ? 0 : -1}, "✕")]),
                 modal ? undefined : m("button.fab", { onclick: () => {
-                    m.route.set("/", { c: m.route.param("c"), e: ""});
+                    m.route.set("/", createRoute(m.route.param("c")));
                 }}, "+"),
                 bottomNav,
                 modal,

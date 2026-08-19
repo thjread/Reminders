@@ -3,9 +3,31 @@ import { ActionType, getType } from "typesafe-actions";
 import { hash } from "./serialize";
 
 import { State, initState, Todo, ActionDummy } from "./store";
+import { Repeat } from "./repeat";
 import * as actions from "./actions";
 export type Action = ActionType<typeof actions>;
 import Immutable from "seamless-immutable";
+
+function hashOf(state: State) {
+    return hash(state.todos.asMutable({ deep: true }),
+                state.repeats.asMutable({ deep: true }));
+}
+
+function repeatFromPayload(payload: any, create_time: Date): Repeat {
+    const repeat: Repeat = {
+        title: payload.title,
+        every_n: payload.every_n,
+        every_unit: payload.every_unit,
+        time_of_day: payload.time_of_day,
+        timezone: payload.timezone,
+        start_date: payload.start_date,
+        create_time,
+    };
+    if (payload.weekdays) {
+        repeat.weekdays = payload.weekdays;
+    }
+    return repeat;
+}
 
 export default (state: State, action: Action) => {
     switch (action.type) {
@@ -38,7 +60,7 @@ export default (state: State, action: Action) => {
             const s = state.set("todos", state.todos.merge({
                 [id]: new_todo,
             }));
-            return s.set("hash", hash(s.todos.asMutable({ deep: true })));
+            return s.set("hash", hashOf(s));
         }
         case getType(actions.editTodo): {
             const id = action.payload.id;
@@ -59,6 +81,9 @@ export default (state: State, action: Action) => {
                 hide_until_done,
                 highlight: old_todo.highlight,
             };
+            if (old_todo.repeat_id) {
+                new_todo.repeat_id = old_todo.repeat_id;
+            }
             if (deadline) {
                 new_todo.deadline = deadline;
             }
@@ -68,7 +93,7 @@ export default (state: State, action: Action) => {
             const s = state.set("todos", state.todos.merge({
                 [id]: new_todo,
             }));
-            return s.set("hash", hash(s.todos.asMutable({ deep: true })));
+            return s.set("hash", hashOf(s));
         }
         case getType(actions.toggleDone): {
             const id = action.payload.id;
@@ -80,7 +105,7 @@ export default (state: State, action: Action) => {
             const done_time = action.payload.done_time;
             const s = state.setIn(["todos", id, "done"], done)
                 .setIn(["todos", id, "done_time"], done_time);
-            return s.set("hash", hash(s.todos.asMutable({ deep: true })));
+            return s.set("hash", hashOf(s));
         }
         case getType(actions.toggleHighlight): {
             const id = action.payload.id;
@@ -90,12 +115,48 @@ export default (state: State, action: Action) => {
             }
             const highlight = action.payload.highlight;
             const s = state.setIn(["todos", id, "highlight"], highlight);
-            return s.set("hash", hash(s.todos.asMutable({ deep: true })));
+            return s.set("hash", hashOf(s));
         }
         case getType(actions.deleteTodo): {
             const id = action.payload.id;
             const s = state.set("todos", state.todos.without(id));
-            return s.set("hash", hash(s.todos.asMutable({ deep: true })));
+            return s.set("hash", hashOf(s));
+        }
+        case getType(actions.createRepeat): {
+            const s = state.set("repeats", state.repeats.merge({
+                [action.payload.id]: repeatFromPayload(action.payload, action.payload.create_time),
+            }));
+            return s.set("hash", hashOf(s));
+        }
+        case getType(actions.editRepeat): {
+            const id = action.payload.id;
+            const old_repeat = state.repeats[id];
+            if (!old_repeat) {
+                // e.g. a queued edit replayed after the schedule was deleted
+                // on another device
+                console.warn(`Cannot edit repeat ${id}: does not exist`);
+                return state;
+            }
+            const s = state.set("repeats", state.repeats.merge({
+                [id]: repeatFromPayload(action.payload,
+                                        new Date(old_repeat.create_time.getTime())),
+            }));
+            return s.set("hash", hashOf(s));
+        }
+        case getType(actions.deleteRepeat): {
+            const id = action.payload.id;
+            let s = state.set("repeats", state.repeats.without(id));
+            // mirrors ON DELETE SET NULL on todos.repeat_id: the occurrences
+            // already made are real outstanding tasks, they just stop being
+            // part of a series
+            const orphaned = Object.keys(s.todos).filter((t) => s.todos[t].repeat_id === id);
+            if (orphaned.length > 0) {
+                s = s.set("todos", s.todos.merge(
+                    Object.fromEntries(orphaned.map((t) =>
+                        [t, s.todos[t].without("repeat_id")])),
+                ));
+            }
+            return s.set("hash", hashOf(s));
         }
         case getType(actions.syncAction): {
             const sync_action = action.payload.action;
@@ -115,9 +176,9 @@ export default (state: State, action: Action) => {
         case getType(actions.setState):
             return action.payload.state;
         case getType(actions.setServerTodos): {
-            const todos = action.payload.todos;
             const serverHash = action.payload.hash;
-            const s = state.set("todos", todos);
+            const s = state.set("todos", action.payload.todos)
+                .set("repeats", action.payload.repeats);
             return s.set("hash", serverHash);
         }
         case getType(actions.setMessage): {

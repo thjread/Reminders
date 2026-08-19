@@ -11,3 +11,9 @@ export const CLOUD_SVG = `<svg viewBox="-1 -1 25 25" role="img" aria-labelledby=
 export const MENU_SVG = `<svg viewBox="0 0 24 24">
 <path fill="#500e94" d="M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z" />
 </svg>`;
+
+// from https://materialdesignicons.com/ repeat
+// decorative: the elements that use it carry their own label
+export const REPEAT_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+<path fill="currentColor" d="M17,17H7V14L3,18L7,22V19H19V13H17M7,7H17V10L21,6L17,2V5H5V11H7V7Z" />
+</svg>`;
