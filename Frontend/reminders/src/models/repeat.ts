@@ -468,6 +468,13 @@ function anchored(unit: RepeatUnit, everyN: number, weekdays: string | undefined
         if (timeOfDay === null && !(parsed.getHours() === 0 && parsed.getMinutes() === 0)) {
             timeOfDay = parsed.getHours()*60 + parsed.getMinutes();
         }
+    } else if (unit === "day" && timeOfDay !== null &&
+               now.getHours()*60 + now.getMinutes() >= timeOfDay) {
+        // "every 4 days at 7pm" written after 7pm means starting tomorrow,
+        // not in four days' time. Which day a plain interval hangs off is
+        // arbitrary, so hang it off the first one that actually fires -
+        // unlike a weekday or a day of the month, which the words pin down.
+        start = addDays(start, 1);
     }
     return {
         every_n: everyN,
