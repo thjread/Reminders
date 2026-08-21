@@ -25,7 +25,11 @@ use auth::JWTVerifyError;
 use database::UpdateAction;
 
 const DEFAULT_PUSH_FREQUENCY: u64 = 5;
-const DEFAULT_PUSH_TTL: u32 = 1200;
+/// How long the push service keeps trying to deliver. A phone that has been
+/// off or out of signal all night should still get told when it comes back,
+/// so this is a day rather than the twenty minutes it used to be - past that
+/// the message was discarded outright rather than merely arriving late.
+const DEFAULT_PUSH_TTL: u32 = 24 * 60 * 60;
 
 pub const MIGRATIONS: EmbeddedMigrations = embed_migrations!("./migrations");
 

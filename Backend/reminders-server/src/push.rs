@@ -122,6 +122,12 @@ async fn notify(
     let mut builder = WebPushMessageBuilder::new(&info);
     builder.set_payload(ContentEncoding::Aes128Gcm, payload_json.as_bytes());
     builder.set_ttl(ttl);
+    // Without this the message goes out at the default urgency of "normal",
+    // which FCM is entitled to batch until the phone next leaves Doze - so a
+    // reminder set for 9am arrived whenever the phone happened to wake up.
+    // A deadline falling due is exactly the time-sensitive alert high urgency
+    // is meant for.
+    builder.set_urgency(Urgency::High);
     let signature = VapidSignatureBuilder::from_pem(PRIVATE_KEY.as_bytes(), &info)?.build()?;
     builder.set_vapid_signature(signature);
     let message = builder.build()?;
