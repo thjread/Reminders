@@ -211,7 +211,7 @@ export default (context: string, dateParseFunction: (s: string) => Date | null,
                       m("input[type=text].text-input",
                         {
                           name: "deadline",
-                          placeholder: "Time, or every week on Friday",
+                          placeholder: "Time",
                           "aria-label": "time, or how often this repeats",
                           oninput: (e: any) => {
                               deadlineInputText = e.currentTarget.value;
