@@ -146,8 +146,28 @@ export function describeRepeat(repeat: Repeat, now: Date = new Date()): string {
     // deadline, so it goes unmentioned rather than reading "at 12:00am"
     const time = repeat.time_of_day === 0 ?
         "" : ` at ${formatTimeOfDay(repeat.time_of_day)}`;
-    const start = phased ? ` starting ${describeDate(repeat.start_date)}` : "";
+    const start = phased ? ` starting ${describeDate(firstFiring(repeat))}` : "";
     return rhythm + time + start;
+}
+
+// The day the schedule first actually fires. start_date is only an anchor for
+// the arithmetic: if its time of day had already gone by the time the schedule
+// was written then nothing happens on it, and calling that the start would be
+// a small lie. Re-anchoring here is safe because the day returned is itself an
+// occurrence, so it sits on the same run of dates.
+function firstFiring(repeat: Repeat): string {
+    const first = nextOccurrence(repeat, new Date(repeat.create_time.getTime()));
+    if (first === null) {
+        return repeat.start_date;
+    }
+    // except where a short month has clamped it - for a monthly or yearly
+    // schedule the day of the month is the phase, and moving onto the 28th
+    // would drag every later month back with it
+    if ((repeat.every_unit === "month" || repeat.every_unit === "year") &&
+        first.getDate() !== isoToDate(repeat.start_date).getDate()) {
+        return repeat.start_date;
+    }
+    return dateToISO(first);
 }
 
 function describeDate(iso: string): string {
@@ -468,13 +488,6 @@ function anchored(unit: RepeatUnit, everyN: number, weekdays: string | undefined
         if (timeOfDay === null && !(parsed.getHours() === 0 && parsed.getMinutes() === 0)) {
             timeOfDay = parsed.getHours()*60 + parsed.getMinutes();
         }
-    } else if (unit === "day" && timeOfDay !== null &&
-               now.getHours()*60 + now.getMinutes() >= timeOfDay) {
-        // "every 4 days at 7pm" written after 7pm means starting tomorrow,
-        // not in four days' time. Which day a plain interval hangs off is
-        // arbitrary, so hang it off the first one that actually fires -
-        // unlike a weekday or a day of the month, which the words pin down.
-        start = addDays(start, 1);
     }
     return {
         every_n: everyN,
