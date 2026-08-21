@@ -127,17 +127,16 @@ export function isoToDate(iso: string): Date {
 // back as the same schedule.
 export function describeRepeat(repeat: Repeat, now: Date = new Date()): string {
     // Every second week lands on one of two weeks and the phrase alone doesn't
-    // say which, so an interval above one has to spell its start out. Without
-    // that, editing a schedule and saving it untouched would quietly drag it
-    // onto today's phase. At an interval of one there is no phase to lose: the
-    // weekday, month day and month are all in the words already. A daily
-    // schedule is the exception: "Every day" names no day at all, so one that
-    // hasn't begun yet needs to say when it does.
+    // say which, so an interval above one has to name the day it counts from.
+    // Without that, editing a schedule and saving it untouched would quietly
+    // drag it onto today's phase. At an interval of one there is no phase to
+    // lose: the weekday, month day and month are all in the words already. A
+    // daily schedule is the exception, since "Every day" names no day at all.
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const phased = repeat.every_n > 1 ||
         (repeat.every_unit === "day" && isoToDate(repeat.start_date) > today);
-    // "on the 15th" and the start date would be two answers to one question,
-    // so for these the start date is the one that speaks
+    // "on the 15th" and the date it counts from would be two answers to one
+    // question, so for these the date is the one that speaks
     const rhythm = phased && (repeat.every_unit === "month" || repeat.every_unit === "year") ?
         (repeat.every_n === 1 ? `Every ${repeat.every_unit}` :
             `Every ${repeat.every_n} ${repeat.every_unit}s`) :
@@ -146,28 +145,8 @@ export function describeRepeat(repeat: Repeat, now: Date = new Date()): string {
     // deadline, so it goes unmentioned rather than reading "at 12:00am"
     const time = repeat.time_of_day === 0 ?
         "" : ` at ${formatTimeOfDay(repeat.time_of_day)}`;
-    const start = phased ? ` starting ${describeDate(firstFiring(repeat))}` : "";
+    const start = phased ? ` from ${describeDate(repeat.start_date)}` : "";
     return rhythm + time + start;
-}
-
-// The day the schedule first actually fires. start_date is only an anchor for
-// the arithmetic: if its time of day had already gone by the time the schedule
-// was written then nothing happens on it, and calling that the start would be
-// a small lie. Re-anchoring here is safe because the day returned is itself an
-// occurrence, so it sits on the same run of dates.
-function firstFiring(repeat: Repeat): string {
-    const first = nextOccurrence(repeat, new Date(repeat.create_time.getTime()));
-    if (first === null) {
-        return repeat.start_date;
-    }
-    // except where a short month has clamped it - for a monthly or yearly
-    // schedule the day of the month is the phase, and moving onto the 28th
-    // would drag every later month back with it
-    if ((repeat.every_unit === "month" || repeat.every_unit === "year") &&
-        first.getDate() !== isoToDate(repeat.start_date).getDate()) {
-        return repeat.start_date;
-    }
-    return dateToISO(first);
 }
 
 function describeDate(iso: string): string {
