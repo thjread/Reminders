@@ -3,7 +3,7 @@ import { store, getRepeatImmutable } from "../models/store";
 import { deleteRepeat } from "../models/actions";
 import { formatDateTime } from "../utils";
 import { serverUpdate } from "../models/update";
-import { describeRhythm, formatTimeOfDay, nextOccurrence, localTimezone } from "../models/repeat";
+import { describeRhythm, nextOccurrence, localTimezone } from "../models/repeat";
 import { REPEAT_SVG } from "./Icons";
 
 interface Attrs {
@@ -13,9 +13,10 @@ interface Attrs {
     animateEnter: boolean;
 }
 
-// A row in the Repeating list. Deliberately shaped like a todo row - same
-// select-to-reveal-options gesture - but it is a schedule, so there is nothing
-// to tick off: only Edit and Delete.
+// A schedule in the Repeating section of Upcoming. Shaped like a todo row and
+// edited by the same form, but it is a rhythm rather than a task: there is
+// nothing to tick off, nothing to snooze and nothing to pin, so it offers only
+// Edit and Delete.
 const RepeatItem = (): m.Component<Attrs> => {
     return {
         oncreate(vnode) {
@@ -57,20 +58,20 @@ const RepeatItem = (): m.Component<Attrs> => {
                         m("span.repeat-icon.repeat-item-icon", m.trust(REPEAT_SVG)),
                         m("h2.item-title", repeat.title),
                     ]),
-                    m("div.repeat-when", [
-                        m("h3.item-deadline.repeat-rhythm",
-                          `${describeRhythm(repeat)} at ${formatTimeOfDay(repeat.time_of_day)}`),
-                        m("h3.item-deadline.repeat-next",
-                          next ?
-                              "Next " + formatDateTime(next) + (elsewhere ? ` (${repeat.timezone})` : "") :
-                              "Nothing scheduled"),
+                    // one line, like a todo's deadline, so the rows stand the
+                    // same height: how often, then when that next lands
+                    m("h3.item-deadline.repeat-when", [
+                        m("span.repeat-rhythm", describeRhythm(repeat)),
+                        m("span.repeat-next", next ?
+                            ` · ${formatDateTime(next)}${elsewhere ? ` (${repeat.timezone})` : ""}` :
+                            " · nothing scheduled"),
                     ]),
                 ]),
                 m("div.item-options", [
                     m("button.pill-button.on-secondary.option-button", {
                         tabindex: selected ? 0 : -1,
                         onclick: () => {
-                            m.route.set("/", { c: m.route.param("c"), r: id });
+                            m.route.set("/", { c: m.route.param("c"), e: id });
                         },
                     }, "Edit"),
                     m("button.pill-button.on-secondary.option-button", {

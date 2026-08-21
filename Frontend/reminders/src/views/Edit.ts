@@ -1,21 +1,42 @@
 import m from "mithril";
-import { editTodo, createTodo, addShortcut,
+import { editTodo, createTodo, createRepeat, editRepeat, todoToRepeat, repeatToTodo,
+         RepeatFields, addShortcut,
          createShortcutContext, popShortcutContext } from "../models/actions";
 import { showMessage, clearMessage } from "../models/ui";
-import { store, getTodo } from "../models/store";
+import { store, getTodo, getRepeat } from "../models/store";
 import { formatDateTime } from "../utils";
 import { serverUpdate } from "../models/update";
+import { Repeat, ScheduleFields, describeRepeat, localTimezone, looksLikeSchedule,
+         parseSchedule } from "../models/repeat";
+import { REPEAT_SVG } from "./Icons";
 
-export default (context: string, dateParseFunction: (s: string) => Date | null, editId: string | null = null) => {
+// One form for both kinds of card. The time box takes a moment ("Friday at
+// 5pm") or a rhythm ("every Friday at 5pm"), and which one you typed is what
+// the card becomes - so a one-off can be made repeating, or a schedule turned
+// back into a single reminder, without there being two things to choose
+// between up front.
+export default (context: string, dateParseFunction: (s: string) => Date | null,
+                editId: string | null = null) => {
     let title = "";
     let deadlineInputText = "";
     let deadline: Date | null = null;
     let invalidDeadline = false;
     let done = false;
     let hide_until_done = true;
+    // set when the box holds a rhythm rather than a moment
+    let schedule: ScheduleFields | null = null;
+    // whether the box reads as a rhythm at all, which is decided by its
+    // opening word rather than by whether it parses - so the form doesn't
+    // rearrange itself midway through typing one
+    let scheduleMode = false;
+    // don't animate the parts that are simply there when the form opens
+    let firstRender = true;
+    // an id names a todo or a schedule; which one decides what saving does
+    let editRepeatId: string | null = null;
 
     if (editId) {
         const todo = getTodo(editId);
+        const repeat = todo ? undefined : getRepeat(editId);
         if (todo) {
             title = todo.title;
             if (todo.deadline) {
@@ -24,9 +45,46 @@ export default (context: string, dateParseFunction: (s: string) => Date | null, 
             }
             done = todo.done;
             hide_until_done = todo.hide_until_done;
+        } else if (repeat) {
+            editRepeatId = editId;
+            title = repeat.title;
+            // the prose form parses back to the same schedule, so this is a
+            // faithful starting point rather than an approximation of one
+            deadlineInputText = describeRepeat(repeat);
+            readDeadline(deadlineInputText);
         } else {
-            console.warn(`Todo ${editId} does not exist`);
+            console.warn(`Nothing with id ${editId} exists`);
         }
+    }
+
+    // Works out whether the box holds a rhythm or a moment, and keeps whichever
+    // it is ready for the summary line and for saving.
+    function readDeadline(text: string) {
+        scheduleMode = looksLikeSchedule(text);
+        if (scheduleMode) {
+            deadline = null;
+            schedule = parseSchedule(text, dateParseFunction);
+            invalidDeadline = schedule === null;
+            return;
+        }
+        schedule = null;
+        deadline = dateParseFunction(text);
+        invalidDeadline = text !== "" && deadline === null;
+    }
+
+    function repeatFields(fields: ScheduleFields): RepeatFields {
+        return {
+            title,
+            timezone: localTimezone(),
+            ...fields,
+            // the field is always present, only its value is optional
+            weekdays: fields.weekdays,
+        };
+    }
+
+    // what the schedule currently adds up to, for the summary line
+    function previewRepeat(fields: ScheduleFields): Repeat {
+        return { ...repeatFields(fields), create_time: new Date() };
     }
 
     function submit() {
@@ -35,27 +93,53 @@ export default (context: string, dateParseFunction: (s: string) => Date | null, 
             return;
         }
         if (invalidDeadline) {
-            showMessage("Please enter a valid deadline");
+            showMessage("Please enter a valid time");
             return;
         }
-        if (editId) {
-            store.dispatch(editTodo(editId, title, deadline, hide_until_done));
-            serverUpdate();
+        if (editRepeatId) {
+            if (schedule) {
+                store.dispatch(editRepeat(editRepeatId, repeatFields(schedule)));
+            } else {
+                // a rhythm replaced by a single moment: it stops repeating and
+                // becomes an ordinary reminder
+                repeatToTodo(editRepeatId, title, deadline, hide_until_done);
+            }
+        } else if (editId) {
+            if (schedule) {
+                todoToRepeat(editId, repeatFields(schedule));
+            } else {
+                store.dispatch(editTodo(editId, title, deadline, hide_until_done));
+            }
+        } else if (schedule) {
+            store.dispatch(createRepeat(repeatFields(schedule), new Date()));
         } else {
             let done_time;
             if (done) { // this should always be false in this branch
                 done_time = new Date();
             }
             const highlight = true;
-            store.dispatch(createTodo(title, deadline, done, done_time, new Date(), hide_until_done, highlight));
-            serverUpdate();
+            store.dispatch(createTodo(title, deadline, done, done_time, new Date(),
+                                      hide_until_done, highlight));
         }
+        serverUpdate();
         dismiss();
     }
 
     function dismiss() {
         clearMessage();
         m.route.set("/", { c: context });
+    }
+
+    // The line under the box, saying what was understood.
+    function summary() {
+        if (schedule) {
+            return m("h3.item-deadline.on-edit-form",
+                     [m("span.repeat-icon", m.trust(REPEAT_SVG)),
+                      describeRepeat(previewRepeat(schedule))]);
+        }
+        return m("h3.item-deadline.on-edit-form",
+                 deadline ? formatDateTime(deadline) :
+                     (invalidDeadline ? "Invalid time" : "No time"));
     }
 
     return {
@@ -94,6 +178,8 @@ export default (context: string, dateParseFunction: (s: string) => Date | null, 
         },
 
         view() {
+            const animateCheckbox = !firstRender;
+            firstRender = false;
             return m("div.modal", [
                 m("div.modal-shadow", {
                     onclick: dismiss,
@@ -125,21 +211,32 @@ export default (context: string, dateParseFunction: (s: string) => Date | null, 
                       m("input[type=text].text-input",
                         {
                           name: "deadline",
-                          placeholder: "Time", "aria-label": "time",
+                          placeholder: "Time, or every week on Friday",
+                          "aria-label": "time, or how often this repeats",
                           oninput: (e: any) => {
                               deadlineInputText = e.currentTarget.value;
-                              deadline = dateParseFunction(deadlineInputText);
-                              if (deadlineInputText !== "" && deadline === null) {
-                                  invalidDeadline = true;
-                              } else {
-                                  invalidDeadline = false;
-                              }
+                              readDeadline(deadlineInputText);
                           },
                           value: deadlineInputText,
                       }),
-                      m("h3.item-deadline.on-edit-form",
-                        deadline ? formatDateTime(deadline) : (invalidDeadline ? "Invalid time" : "No time")),
-                      m("div.show-in-deadlines", [
+                      summary(),
+                      // a schedule has no deadline of its own to show, so the
+                      // choice has nothing to apply to until it's a single time
+                      scheduleMode ? undefined : m("div.show-in-deadlines", {
+                          oncreate(vnode: any) {
+                              if (animateCheckbox) {
+                                  vnode.dom.classList.add("collapse-enter");
+                                  vnode.dom.addEventListener("animationend", () =>
+                                      vnode.dom.classList.remove("collapse-enter"));
+                              }
+                          },
+                          onbeforeremove(vnode: any) {
+                              vnode.dom.classList.add("collapse-exit");
+                              return new Promise((resolve: any) => {
+                                  vnode.dom.addEventListener("animationend", resolve);
+                              });
+                          },
+                      }, [
                           m("input#deadline-check[type=checkbox]", {
                               checked: !hide_until_done,
                               onclick: (e: any) => {
@@ -147,7 +244,8 @@ export default (context: string, dateParseFunction: (s: string) => Date | null, 
                               },
                           }),
                           m("label.css-check.on-secondary", { for: "deadline-check" }),
-                          m("label.deadline-check-label", { for: "deadline-check" }, "Show in Deadlines"),
+                          m("label.deadline-check-label", { for: "deadline-check" },
+                            "Show in Deadlines"),
                       ]),
                       m("button[type=submit].pill-button.on-secondary.large.fill",
                         m("div.button-text", "Submit")),

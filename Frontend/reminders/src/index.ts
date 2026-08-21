@@ -2,7 +2,6 @@ import "./main.css";
 import m from "mithril";
 import { store } from "./models/store"; // initialise store
 import { storeState, serverUpdate } from "./models/update";
-import { sugarDateTime } from "./utils";
 import { handleShortcuts } from "./models/ui";
 import { swInit } from "./models/sw-manager";
 import App from "./views/App";
@@ -10,13 +9,11 @@ import TodoPage from "./views/TodoPage";
 import Login from "./views/Login";
 import Edit from "./views/Edit";
 import Snooze from "./views/Snooze";
-import RepeatEdit from "./views/RepeatEdit";
 import { loggedIn } from "./models/auth";
 
 const SERVER_SYNC_INTERVAL = 2000;
 const SERVER_SYNC_HIDDEN_INTERVAL = 20000;
 
-sugarDateTime();
 store.subscribe(storeState);
 
 m.route(document.body, "/", {
@@ -37,28 +34,20 @@ m.route(document.body, "/", {
             }
             if ("e" in params) {
                 let editId: string | null = null;
-                if (store.getState().todos[params.e]) {
+                // the same form edits both kinds of card, so the id may name
+                // a todo or a schedule
+                if (store.getState().todos[params.e] || store.getState().repeats[params.e]) {
                     editId = params.e;
                 }
-                return import(/* webpackChunkName: "sugar", webpackPreload: true */ "./sugar-utils")
-                    .then(({ sugarParseDate}) => {
-                    return Edit(params.c, sugarParseDate, editId);
-                });
-            }
-            if ("r" in params) {
-                let repeatId: string | null = null;
-                if (store.getState().repeats[params.r]) {
-                    repeatId = params.r;
-                }
-                return import(/* webpackChunkName: "sugar", webpackPreload: true */ "./sugar-utils")
-                    .then(({ sugarParseDate}) => {
-                    return RepeatEdit(params.c, sugarParseDate, repeatId);
+                return import("./date-utils")
+                    .then(({ parseDate }) => {
+                    return Edit(params.c, parseDate, editId);
                 });
             }
             if ("s" in params && store.getState().todos[params.s]) {
-                return import(/* webpackChunkName: "sugar", webpackPreload: true */ "./sugar-utils")
-                    .then(({ sugarParseDate}) => {
-                    return Snooze(params.c, sugarParseDate, params.s);
+                return import("./date-utils")
+                    .then(({ parseDate }) => {
+                    return Snooze(params.c, parseDate, params.s);
                 });
             }
         },

@@ -27,7 +27,7 @@ export default function() {
             if (selected && !vnode.attrs.repeatIds.includes(selected)) {
                 selected = null;
             }
-            return m("ul.todo-list", vnode.attrs.repeatIds.map((id) => {
+            return m("ul.todo-list.repeat-list", vnode.attrs.repeatIds.map((id) => {
                 if (!getRepeatImmutable(id)) {
                     console.warn(`Repeat ${id} does not exist`);
                     return;

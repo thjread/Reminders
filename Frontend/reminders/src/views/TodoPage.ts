@@ -38,8 +38,6 @@ const TodoPage = (): m.Component<Attrs> => {
         switch (context) {
             case "upcoming":
                 return "upcoming";
-            case "repeating":
-                return "repeating";
             case "completed":
                 return "completed";
             default:
@@ -48,10 +46,6 @@ const TodoPage = (): m.Component<Attrs> => {
     }
 
     // on the Repeating page the + adds a schedule rather than a todo
-    function createRoute(context: string) {
-        return context === "repeating" ? { c: context, r: "" } : { c: context, e: "" };
-    }
-
     function doShowMenu(show: boolean) {
         if (show) {
             showMenu = true;
@@ -128,7 +122,7 @@ const TodoPage = (): m.Component<Attrs> => {
             store.dispatch(createShortcutContext());
             store.dispatch(addShortcut("Enter 000", {
                 callback: () => {
-                    m.route.set("/", createRoute(m.route.param("c")));
+                    m.route.set("/", { c: m.route.param("c"), e: "" });
                 },
                 anywhere: false,
                 preventDefault: true,
@@ -185,28 +179,22 @@ const TodoPage = (): m.Component<Attrs> => {
             switch (context) {
                 case "upcoming": {
                     const upcoming = upcomingTodos();
+                    const repeats = repeatIds();
+                    // Schedules sit in their own section rather than mixed in
+                    // by time: a daily one is always the soonest thing there
+                    // is, and interleaving would park it above everything real
+                    // for good.
                     todoSections = [
                         section(upcoming, "UPCOMING", false, true),
-                    ];
-                    break;
-                }
-                case "repeating": {
-                    const repeats = repeatIds();
-                    todoSections = [
-                        m(TodoSection, { title: "REPEATING",
-                                         key: "REPEATING",
-                                         animateEnter: !contextChanged,
-                                         desktopAnimateHorizontal: false,
-                                         desktopPad: true,
-                                       },
-                          repeats.length > 0 ?
-                              m(RepeatList, { repeatIds: repeats }) :
-                              // the only page that can be legitimately empty
-                              // for a well-used account, so say so rather
-                              // than showing a blank column
-                              m("p.empty-note",
-                                "Nothing repeats yet. Add a schedule and its " +
-                                "reminders will appear in the list as they fall due.")),
+                        repeats.length > 0 ?
+                            m(TodoSection, { title: "REPEATING",
+                                             key: "REPEATING",
+                                             animateEnter: !contextChanged,
+                                             desktopAnimateHorizontal: false,
+                                             desktopPad: true,
+                                           },
+                              m(RepeatList, { repeatIds: repeats })) :
+                            undefined,
                     ];
                     break;
                 }
@@ -286,10 +274,8 @@ const TodoPage = (): m.Component<Attrs> => {
                 username = loginDetails.username;
             }
             const navItems: Array<[string, string, boolean]> = [
-                ["Reminders", "", context !== "upcoming" && context !== "completed"
-                    && context !== "repeating"],
+                ["Reminders", "", context !== "upcoming" && context !== "completed"],
                 ["Upcoming", "upcoming", context === "upcoming"],
-                ["Repeating", "repeating", context === "repeating"],
                 ["Completed", "completed", context === "completed"],
             ];
             const menu =
@@ -345,7 +331,7 @@ const TodoPage = (): m.Component<Attrs> => {
                         dismissUndo();
                     }, tabindex: showUndo ? 0 : -1}, "✕")]),
                 modal ? undefined : m("button.fab", { onclick: () => {
-                    m.route.set("/", createRoute(m.route.param("c")));
+                    m.route.set("/", { c: m.route.param("c"), e: "" });
                 }}, "+"),
                 bottomNav,
                 modal,

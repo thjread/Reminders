@@ -11,6 +11,8 @@
 // and this copy exists so the Repeating list can say when the next one is due
 // without a round trip.
 
+import { MONTH_SHORT, ordinal } from "../utils";
+
 export type RepeatUnit = "day" | "week" | "month" | "year";
 
 export interface Repeat {
@@ -29,8 +31,6 @@ export interface Repeat {
 export interface RepeatMap { [id: string]: Repeat; }
 
 const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const WEEKDAYS_MON_FRI = "1,2,3,4,5";
 const WEEKENDS = "0,6";
 
@@ -60,7 +60,7 @@ export function localTimezone(): string {
 }
 
 /* Times of day. Entered as text like the rest of the app, but a time of day
-   is a small enough thing to parse here rather than reaching for Sugar. */
+   is a small enough thing to parse here rather than reaching for a library. */
 
 export function parseTimeOfDay(text: string): number | null {
     const s = text.toLowerCase().trim().replace(/\./g, ":");
@@ -122,8 +122,37 @@ export function isoToDate(iso: string): Date {
 
 /* Describing a schedule in words. */
 
-export function describeRepeat(repeat: Repeat): string {
-    return `${describeRhythm(repeat)} at ${formatTimeOfDay(repeat.time_of_day)}`;
+// The prose form of a schedule. This is also what the editor puts back in the
+// text box when you edit an existing repeat, so parseSchedule has to read it
+// back as the same schedule.
+export function describeRepeat(repeat: Repeat, now: Date = new Date()): string {
+    // Every second week lands on one of two weeks and the phrase alone doesn't
+    // say which, so an interval above one has to spell its start out. Without
+    // that, editing a schedule and saving it untouched would quietly drag it
+    // onto today's phase. At an interval of one there is no phase to lose: the
+    // weekday, month day and month are all in the words already. A daily
+    // schedule is the exception: "Every day" names no day at all, so one that
+    // hasn't begun yet needs to say when it does.
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const phased = repeat.every_n > 1 ||
+        (repeat.every_unit === "day" && isoToDate(repeat.start_date) > today);
+    // "on the 15th" and the start date would be two answers to one question,
+    // so for these the start date is the one that speaks
+    const rhythm = phased && (repeat.every_unit === "month" || repeat.every_unit === "year") ?
+        (repeat.every_n === 1 ? `Every ${repeat.every_unit}` :
+            `Every ${repeat.every_n} ${repeat.every_unit}s`) :
+        describeRhythm(repeat);
+    // midnight means no particular time, exactly as it does for a todo's
+    // deadline, so it goes unmentioned rather than reading "at 12:00am"
+    const time = repeat.time_of_day === 0 ?
+        "" : ` at ${formatTimeOfDay(repeat.time_of_day)}`;
+    const start = phased ? ` starting ${describeDate(repeat.start_date)}` : "";
+    return rhythm + time + start;
+}
+
+function describeDate(iso: string): string {
+    const d = isoToDate(iso);
+    return `${d.getDate()} ${MONTH_SHORT[d.getMonth()]} ${d.getFullYear()}`;
 }
 
 // the rhythm without the time of day, for places that show the time separately
@@ -153,12 +182,6 @@ export function describeRhythm(repeat: Repeat): string {
         default:
             return plural("day");
     }
-}
-
-function ordinal(n: number): string {
-    const suffix = (n % 100 >= 11 && n % 100 <= 13) ? "th" :
-        ["th", "st", "nd", "rd"][n % 10] || "th";
-    return `${n}${suffix}`;
 }
 
 /* When the schedule next falls due.
@@ -252,4 +275,216 @@ export function nextOccurrence(repeat: Repeat, after: Date = new Date()): Date |
         }
     }
     return null;
+}
+
+/* Reading a schedule back out of prose.
+   The recurrence part is small enough to parse here; anything that is just a
+   date ("starting sep 3", "on 21 Aug") is handed to the app's own date parser,
+   which is the same one the deadline field uses. Nothing is ever guessed: if a
+   phrase isn't understood the editor says so rather than quietly picking
+   something, since a schedule that silently means the wrong thing is worse
+   than one that refuses to be typed. */
+
+export interface ScheduleFields {
+    every_n: number;
+    every_unit: RepeatUnit;
+    weekdays?: string;
+    time_of_day: number;
+    start_date: string;
+}
+
+type DateParser = (s: string) => Date | null;
+
+const DAY_WORDS: { [word: string]: number } = {
+    sun: 0, sunday: 0, mon: 1, monday: 1, tue: 2, tues: 2, tuesday: 2,
+    wed: 3, weds: 3, wednesday: 3, thu: 4, thur: 4, thurs: 4, thursday: 4,
+    fri: 5, friday: 5, sat: 6, saturday: 6,
+};
+const UNIT_WORDS: { [word: string]: RepeatUnit } = {
+    day: "day", days: "day", week: "week", weeks: "week",
+    month: "month", months: "month", year: "year", years: "year",
+};
+// the shorthands people reach for instead of spelling out an interval
+const PRESET_WORDS: { [word: string]: [RepeatUnit, number] } = {
+    daily: ["day", 1], weekly: ["week", 1], fortnightly: ["week", 2],
+    biweekly: ["week", 2], monthly: ["month", 1],
+    yearly: ["year", 1], annually: ["year", 1],
+};
+const NUMBER_WORDS: { [word: string]: number } = {
+    a: 1, an: 1, one: 1, other: 2, two: 2, three: 3, four: 4, five: 5,
+    six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+};
+// dropped wherever they appear: they join the phrase together but carry
+// nothing we need ("every 2 weeks on Mon and Thu")
+const FILLER_WORDS = ["and", "on", "the", "of"];
+
+// Whether this reads as a rhythm rather than a single moment. Decided on the
+// opening word alone, so that a half-typed "every wed..." stays a rhythm
+// instead of flickering back to being a plain time whenever it doesn't parse.
+export function looksLikeSchedule(text: string): boolean {
+    const s = text.toLowerCase().trim().replace(/\s+/g, " ");
+    if (/^every\b/.test(s)) {
+        return true;
+    }
+    return Object.keys(PRESET_WORDS).some((w) => s === w || s.startsWith(w + " "));
+}
+
+/// The schedule the words describe, or null if they don't describe one.
+export function parseSchedule(text: string, parseDate: DateParser,
+                              now: Date = new Date()): ScheduleFields | null {
+    let s = text.toLowerCase().trim().replace(/,/g, " ").replace(/\s+/g, " ");
+    if (s === "") {
+        return null;
+    }
+
+    // an explicit anchor, which also settles which month day or month a
+    // monthly or yearly schedule lands on
+    let anchorText: string | null = null;
+    const anchor = /\s(?:starting|start|starts|from|beginning)\s+(.+)$/.exec(" " + s);
+    if (anchor) {
+        anchorText = anchor[1].trim();
+        s = (" " + s).slice(0, anchor.index).trim();
+    }
+
+    // the time of day, either flagged with "at" or just left on the end
+    let timeOfDay: number | null = null;
+    const at = /\s+at\s+(.+)$/.exec(s);
+    if (at) {
+        timeOfDay = parseTimeOfDay(at[1]);
+        if (timeOfDay === null) {
+            return null;
+        }
+        s = s.slice(0, at.index).trim();
+    } else {
+        const trailing = /\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)|noon|midday|midnight)$/.exec(s);
+        if (trailing) {
+            timeOfDay = parseTimeOfDay(trailing[1]);
+            s = s.slice(0, trailing.index).trim();
+        }
+    }
+
+    if (s in PRESET_WORDS) {
+        const [unit, n] = PRESET_WORDS[s];
+        return anchored(unit, n, undefined, timeOfDay, anchorText, parseDate, now);
+    }
+    if (s.startsWith("every ")) {
+        s = s.slice(6);
+    } else {
+        return null;
+    }
+
+    let words = s.split(" ").filter((w) => w !== "" && !FILLER_WORDS.includes(w));
+    if (words.length === 0) {
+        return null;
+    }
+    if (words.length === 1 && /^weekdays?$/.test(words[0])) {
+        return anchored("week", 1, WEEKDAYS_MON_FRI, timeOfDay, anchorText, parseDate, now);
+    }
+    if (words.length === 1 && /^weekends?$/.test(words[0])) {
+        return anchored("week", 1, WEEKENDS, timeOfDay, anchorText, parseDate, now);
+    }
+
+    // a leading count: "3 days", "other Friday"
+    let everyN = 1;
+    if (/^\d+$/.test(words[0])) {
+        everyN = parseInt(words[0], 10);
+        words = words.slice(1);
+    } else if (words[0] in NUMBER_WORDS && words.length > 1) {
+        everyN = NUMBER_WORDS[words[0]];
+        words = words.slice(1);
+    }
+    if (!(everyN >= 1 && everyN <= 999)) {
+        return null;
+    }
+    if (words.length === 0) {
+        return null;
+    }
+    // "every Friday", "every Mon and Thu" - a bare list of days means weeks
+    if (words.every((w) => w in DAY_WORDS)) {
+        return anchored("week", everyN, daysToString(words), timeOfDay,
+                        anchorText, parseDate, now);
+    }
+    if (words[0] === "fortnight" || words[0] === "fortnights") {
+        return anchored("week", 2*everyN, undefined, timeOfDay, anchorText, parseDate, now);
+    }
+
+    const unit = UNIT_WORDS[words[0]];
+    if (unit === undefined) {
+        return null;
+    }
+    const rest = words.slice(1);
+    if (rest.length === 0) {
+        return anchored(unit, everyN, undefined, timeOfDay, anchorText, parseDate, now);
+    }
+    // "every 2 weeks on Mon and Thu"
+    if (unit === "week" && rest.every((w) => w in DAY_WORDS)) {
+        return anchored("week", everyN, daysToString(rest), timeOfDay,
+                        anchorText, parseDate, now);
+    }
+    // "every month on the 15th" - resolved here rather than by the date
+    // parser, which would always read a bare day number as the next one to
+    // come round and so nudge a schedule forward a month on its own due date
+    if (unit === "month" && anchorText === null && rest.length === 1) {
+        const day = ordinalDay(rest[0]);
+        if (day !== null) {
+            const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            let start = new Date(now.getFullYear(), now.getMonth(), day);
+            if (start < today) {
+                start = new Date(now.getFullYear(), now.getMonth() + 1, day);
+            }
+            return {
+                every_n: everyN, every_unit: "month", weekdays: undefined,
+                time_of_day: timeOfDay === null ? 0 : timeOfDay,
+                start_date: dateToISO(start),
+            };
+        }
+    }
+    // "every year on 21 Aug" - the tail is a date, so it anchors the schedule
+    // rather than describing its rhythm
+    if ((unit === "month" || unit === "year") && anchorText === null) {
+        return anchored(unit, everyN, undefined, timeOfDay, rest.join(" "), parseDate, now);
+    }
+    return null;
+}
+
+function daysToString(words: string[]): string {
+    return encodeWeekdays(words.map((w) => DAY_WORDS[w])) as string;
+}
+
+// Works out which day the schedule hangs off. Without an anchor that is today,
+// which is what makes "every 3 days" mean "starting now".
+function anchored(unit: RepeatUnit, everyN: number, weekdays: string | undefined,
+                  timeOfDay: number | null, anchorText: string | null,
+                  parseDate: DateParser, now: Date): ScheduleFields | null {
+    let start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    if (anchorText !== null) {
+        const parsed = parseDate(anchorText);
+        if (parsed === null) {
+            return null;
+        }
+        start = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+        // a time written into the anchor counts as the time of day, so
+        // "every week starting Friday 5pm" needs saying only once
+        if (timeOfDay === null && !(parsed.getHours() === 0 && parsed.getMinutes() === 0)) {
+            timeOfDay = parsed.getHours()*60 + parsed.getMinutes();
+        }
+    }
+    return {
+        every_n: everyN,
+        every_unit: unit,
+        weekdays,
+        // no time given means no particular time, as it does for a deadline
+        time_of_day: timeOfDay === null ? 0 : timeOfDay,
+        start_date: dateToISO(start),
+    };
+}
+
+// "15", "15th" -> 15; anything outside a month's worth of days is not a day
+function ordinalDay(word: string): number | null {
+    const match = /^(\d{1,2})(?:st|nd|rd|th)?$/.exec(word);
+    if (!match) {
+        return null;
+    }
+    const day = parseInt(match[1], 10);
+    return (day >= 1 && day <= 31) ? day : null;
 }

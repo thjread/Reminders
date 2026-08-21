@@ -16,6 +16,7 @@
   "license": "ISC",
   "private": true,
   "dependencies": {
+    "chrono-node": "^2.10.1",
     "idb-keyval": "^6.2.6",
     "katex": "^0.16.22",
     "mithril": "^2.2.15",

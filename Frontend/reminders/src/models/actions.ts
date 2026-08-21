@@ -9,7 +9,7 @@ import { store, TodoMap, State, getTodo, getRepeat, ActionDummy, Message,
          Shortcut } from "./store";
 import { ServerTodoRow, ServerRepeatRow, serverRowToTodo,
          serverRowToRepeat } from "./update";
-import { RepeatMap, RepeatUnit } from "./repeat";
+import { Repeat, RepeatMap, RepeatUnit } from "./repeat";
 
 export const setModal = createAction("SET_MODAL", (resolve) => {
     return (modal: any) => {
@@ -109,9 +109,10 @@ export const deleteTodo = createAction("DELETE_TODO", (resolve) => {
     };
 });
 
-/* Repeating schedules. A schedule is created, edited and deleted only from
-   the Repeating list; the todos it produces are made by the server as each
-   occurrence falls due and are ordinary todos from then on. */
+/* Repeating schedules. A schedule is written in the same box as a deadline -
+   "every Friday at 5pm" rather than "Friday at 5pm" - so a card can turn from
+   one into the other and back. The todos a schedule produces are made by the
+   server as each occurrence falls due and are ordinary todos from then on. */
 
 export interface RepeatFields {
     title: string;
@@ -236,3 +237,51 @@ export const removeShortcut = createAction("REMOVE_SHORTCUT", (resolve) => {
         return resolve({ code});
     };
 });
+
+/* Turning one kind of card into the other.
+   A todo and a schedule live in different tables, so this is a delete and an
+   insert rather than an edit. Both halves go out in the same batch, and undo
+   puts both back, so a card can never end up existing twice or not at all. */
+
+function repeatToUndo(id: string, repeat: Repeat) {
+    return () => createRepeat({
+        title: repeat.title,
+        every_n: repeat.every_n,
+        every_unit: repeat.every_unit,
+        weekdays: repeat.weekdays,
+        time_of_day: repeat.time_of_day,
+        timezone: repeat.timezone,
+        start_date: repeat.start_date,
+    }, repeat.create_time, id);
+}
+
+export function todoToRepeat(todoId: string, fields: RepeatFields) {
+    const todo = getTodo(todoId);
+    const repeatId = uuidv4();
+    store.dispatch(deleteTodo(todoId) as any);
+    store.dispatch(createRepeat(fields, new Date(), repeatId) as any);
+    if (todo) {
+        store.dispatch(setUndoAction(() => {
+            store.dispatch(deleteRepeat(repeatId) as any);
+            return createTodo(todo.title, todo.deadline, todo.done, todo.done_time,
+                              todo.create_time, todo.hide_until_done, todo.highlight,
+                              todoId);
+        }));
+    }
+}
+
+export function repeatToTodo(repeatId: string, title: string,
+                             deadline: Date | null, hide_until_done: boolean) {
+    const repeat = getRepeat(repeatId);
+    const todoId = uuidv4();
+    store.dispatch(deleteRepeat(repeatId) as any);
+    store.dispatch(createTodo(title, deadline, false, undefined, new Date(),
+                              hide_until_done, true, todoId) as any);
+    if (repeat) {
+        const restore = repeatToUndo(repeatId, repeat);
+        store.dispatch(setUndoAction(() => {
+            store.dispatch(deleteTodo(todoId) as any);
+            return restore();
+        }));
+    }
+}

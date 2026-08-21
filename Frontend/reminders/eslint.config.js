@@ -3,7 +3,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-    { ignores: ["dist", "dev-dist", "src/sugar.js", "src/sugar.d.ts"] },
+    { ignores: ["dist", "dev-dist"] },
     js.configs.recommended,
     ...tseslint.configs.recommended,
     {

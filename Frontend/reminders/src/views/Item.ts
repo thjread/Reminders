@@ -1,11 +1,9 @@
 import m from "mithril";
 import { MENU_SWIPE_OUT_MARGIN } from "./TodoPage";
-import { store, getTodoImmutable, getRepeat } from "../models/store";
+import { store, getTodoImmutable } from "../models/store";
 import { deleteTodo, toggleDone, toggleHighlight } from "../models/actions";
 import { formatDateTime, dateColorClass } from "../utils";
 import { serverUpdate } from "../models/update";
-import { describeRepeat } from "../models/repeat";
-import { REPEAT_SVG } from "./Icons";
 
 const MENU_SWIPE_OUT_EXTRA_MARGIN = 10;
 const SWIPE_DONE_DISTANCE = 95;
@@ -240,9 +238,6 @@ const Item = (): m.Component<Attrs> => {
             const toggleSelect = vnode.attrs.selectCallback;
             selected = vnode.attrs.selected;
 
-            // marks a todo the server materialised from a schedule; the
-            // schedule itself lives in the Repeating list
-            const fromRepeat = !item.done && item.repeat_id ? getRepeat(item.repeat_id) : undefined;
             let displayTime = null;
             let displayColorClass;
             switch (m.route.param("c")) {
@@ -336,20 +331,10 @@ const Item = (): m.Component<Attrs> => {
                         m("label.css-check", { for: id+"-check" }),
                         m("h2.item-title", { id: id+"-item-title" }, title),
                     ]),
-                    displayTime || fromRepeat ?
+                    displayTime ?
                         m("h3.item-deadline",
-                          { class: [displayColorClass, displayTime ? undefined : "repeat-only"]
-                                .filter((c) => c).join(" ") || undefined },
-                          [
-                              fromRepeat ?
-                                  m("span.repeat-icon", {
-                                      title: describeRepeat(fromRepeat),
-                                      "aria-label": describeRepeat(fromRepeat),
-                                      role: "img",
-                                  }, m.trust(REPEAT_SVG)) :
-                                  undefined,
-                              displayTime ? formatDateTime(displayTime) : undefined,
-                          ]) :
+                          { class: displayColorClass },
+                          formatDateTime(displayTime)) :
                         undefined,
                 ]),
                 item.done ? undefined : m("div.item-highlight", [
